@@ -312,6 +312,10 @@ class MainActivity : ComponentActivity() {
     // loading, which is the first reliable proof the credential was accepted.
     private val attemptedHttpAuth = mutableMapOf<String, Pair<String, String>>()
 
+    // Fork: WebUI password login memory (/login form posts api/auth/login). The bridge follows the
+    // HermesClipboardBridgeCoordinator pattern: a main-frame WebMessageListener only.
+    private var webUiLoginBridgeInstalled = false
+
     private var lastBackPressTime: Long = 0
     private var backPressExitStage: Int = 0
     private val BACK_PRESS_TIMEOUT_MS = 2000L // 2 seconds
@@ -1148,6 +1152,7 @@ class MainActivity : ComponentActivity() {
                     clearStaleHistoryAfterNavigation(view, url)
                     applyHermesWebViewCompatibilityFixes(view, url)
                     detectLoadedServerType(view)
+                    injectWebUiLoginHelper(view, url)
                     viewModel.onPageFinished(
                         url = url,
                         // Persist only trusted Hermes WebUI routes as the cold-start URL.
@@ -1628,6 +1633,60 @@ class MainActivity : ComponentActivity() {
         val authHost = url?.let { Uri.parse(it).host }?.lowercase() ?: return
         val offered = attemptedHttpAuth.remove(authHost) ?: return
         settingsRepository.saveHttpAuthCredentials(authHost, offered.first, offered.second)
+    }
+
+    private fun webUiLoginScope(url: String?): String? {
+        val uri = url?.let { runCatching { Uri.parse(it) }.getOrNull() } ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        val host = uri.host ?: return null
+        if (!currentWebTrustPolicy().isTrustedHttpAuthHost(host)) return null
+        val port = if (uri.port != -1) ":" + uri.port else ""
+        return (scheme + "://" + host + port).lowercase()
+    }
+
+    /** Fills and submits the WebUI login form from encrypted storage, and remembers manual sign-ins. */
+    private fun injectWebUiLoginHelper(view: WebView?, url: String?) {
+        if (view == null || view !== webView) return
+        val scope = webUiLoginScope(url) ?: return
+        val path = runCatching { Uri.parse(url).path }.getOrNull() ?: return
+        if (path != "/login" && !path.endsWith("/login")) return
+        installWebUiLoginBridgeIfNeeded(view)
+        val stored = settingsRepository.getHttpAuthCredentials(scope)?.second
+        view.evaluateJavascript(buildWebUiLoginHelperScript(stored), null)
+    }
+
+    private fun installWebUiLoginBridgeIfNeeded(view: WebView) {
+        if (webUiLoginBridgeInstalled) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        runCatching {
+            WebViewCompat.addWebMessageListener(view, "HermesWebUiLoginBridge", setOf("*")) { _, message, sourceOrigin, isMainFrame, _ ->
+                if (!isMainFrame) return@addWebMessageListener
+                val payload = runCatching { JSONObject(message.data.orEmpty()) }.getOrNull() ?: return@addWebMessageListener
+                val scheme = sourceOrigin.scheme?.lowercase() ?: return@addWebMessageListener
+                val host = sourceOrigin.host ?: return@addWebMessageListener
+                if (scheme != "https" && scheme != "http") return@addWebMessageListener
+                if (!currentWebTrustPolicy().isTrustedHttpAuthHost(host)) return@addWebMessageListener
+                val port = if (sourceOrigin.port != -1) ":" + sourceOrigin.port else ""
+                val scope = (scheme + "://" + host + port).lowercase()
+                when (payload.optString("type")) {
+                    "success" -> payload.optString("password").takeIf { it.isNotEmpty() }?.let {
+                        settingsRepository.saveHttpAuthCredentials(scope, scope, it)
+                    }
+                    "failure" -> settingsRepository.clearHttpAuthCredentials(scope)
+                }
+            }
+            webUiLoginBridgeInstalled = true
+        }
+    }
+
+    private val webUiLoginHelperScript: String by lazy {
+        assets.open("webui_login_helper.js").bufferedReader().use { it.readText() }
+    }
+
+    private fun buildWebUiLoginHelperScript(password: String?): String {
+        val pwLiteral = if (password == null) "null" else JSONObject.quote(password)
+        return webUiLoginHelperScript.replace("__HERMES_PW__", pwLiteral)
     }
 
     private fun confirmProxySignInRedirect(serverUrl: String, origin: String, target: String) {

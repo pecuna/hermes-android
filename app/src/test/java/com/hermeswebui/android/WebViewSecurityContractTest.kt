@@ -308,4 +308,31 @@ class WebViewSecurityContractTest {
             .that(settings.contains("EncryptedSharedPreferences.create("))
             .isTrue()
     }
+
+    @Test
+    fun webUiLoginPageAutofillIsTrustedOriginGatedAndBridgeSafe() {
+        val main = codeOnly.getValue("java/com/hermeswebui/android/MainActivity.kt")
+        val scopeFn = main.substringAfter("private fun webUiLoginScope").substringBefore("private fun injectWebUiLoginHelper")
+        assertWithMessage("login autofill must run only for trusted configured agent origins")
+            .that(scopeFn.contains("isTrustedHttpAuthHost(host)"))
+            .isTrue()
+        val inject = main.substringAfter("private fun injectWebUiLoginHelper").substringBefore("private fun installWebUiLoginBridgeIfNeeded")
+        assertWithMessage("login helper must submit only from the login route")
+            .that(inject.contains("endsWith("))
+            .isTrue()
+        val bridge = main.substringAfter("private fun installWebUiLoginBridgeIfNeeded").substringBefore("private val webUiLoginHelperScript")
+        assertWithMessage("login bridge must use the WebMessageListener pattern only")
+            .that(bridge.contains("addWebMessageListener"))
+            .isTrue()
+        assertWithMessage("login bridge must re-check the trusted host on every message")
+            .that(bridge.contains("isTrustedHttpAuthHost(host)"))
+            .isTrue()
+        val helper = java.io.File("src/main/assets/webui_login_helper.js").readText()
+        assertWithMessage("the login helper asset must submit to the auth endpoint and report through the bridge")
+            .that(helper.contains("api/auth/login") && helper.contains("HermesWebUiLoginBridge"))
+            .isTrue()
+        assertWithMessage("the login helper asset must drive the login password field")
+            .that(helper.contains("getElementById("))
+            .isTrue()
+    }
 }
