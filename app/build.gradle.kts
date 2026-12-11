@@ -15,12 +15,12 @@ val appVersionCode = run {
     major.toInt() * 10_000 + minor.toInt() * 100 + patch.toInt()
 }
 val distributionArtifactName = "hermes-webui-v$appVersionName"
-val githubReleaseArtifactName = "$distributionArtifactName-github"
+val githubReleaseArtifactName = "$distributionArtifactName-custom"
 
 // Repository (owner/name) whose GitHub Releases the "github" build type checks.
 // Defaults to upstream so local/upstream builds are unchanged; release workflows
 // override it with the repository running the workflow so fork builds check fork releases.
-val defaultGithubReleaseRepo = "hermes-webui/hermes-android"
+val defaultGithubReleaseRepo = "pecuna/hermes-android"
 val githubReleaseRepo: String = run {
     val candidate = providers.gradleProperty("githubReleaseRepo").orNull
         ?: providers.environmentVariable("GITHUB_RELEASES_REPO").orNull
@@ -160,7 +160,7 @@ extensions.configure<ApplicationExtension>("android") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             applicationIdSuffix = ".github"
-            versionNameSuffix = "-github"
+            versionNameSuffix = "-custom"
             buildConfigField("String", "UPDATE_CHANNEL", "\"github\"")
             buildConfigField(
                 "String",

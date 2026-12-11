@@ -100,12 +100,16 @@ class GitHubReleaseUpdateChecker(
         private data class GitHubAsset(val name: String, val downloadUrl: String)
 
         private fun JSONArray.findGitHubApkAsset(): GitHubAsset? {
+            return findAssetWithSuffix("-custom.apk") ?: findAssetWithSuffix("-github.apk")
+        }
+
+        private fun JSONArray.findAssetWithSuffix(suffix: String): GitHubAsset? {
             for (index in 0 until length()) {
                 val asset = optJSONObject(index) ?: continue
                 val name = asset.optString("name").trim()
                 val downloadUrl = asset.optString("browser_download_url").trim()
                 if (
-                    name.endsWith("-github.apk", ignoreCase = true) &&
+                    name.endsWith(suffix, ignoreCase = true) &&
                     downloadUrl.startsWith("https://", ignoreCase = true)
                 ) {
                     return GitHubAsset(name = name, downloadUrl = downloadUrl)

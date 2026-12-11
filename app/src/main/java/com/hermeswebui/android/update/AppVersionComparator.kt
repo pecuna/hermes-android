@@ -5,7 +5,7 @@ object AppVersionComparator {
         return version
             .trim()
             .removePrefix("v")
-            .removeSuffix("-github")
+            .removeSuffix("-custom")
             .substringBefore("-")
     }
 

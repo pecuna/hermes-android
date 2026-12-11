@@ -18,7 +18,7 @@ class GitHubReleaseUpdateCheckerTest {
         for (version in listOf("1.1.0", "1.0.9")) {
             val result = parseRelease(
                 """{"tag_name":"v$version","body":"## Changes\n- Fixed settings","assets":[
-                {"name":"hermes-github.apk","browser_download_url":"https://github.com/example.apk"}]}"""
+                {"name":"hermes-custom.apk","browser_download_url":"https://github.com/example.apk"}]}"""
             )
             assertThat(result).isEqualTo(
                 AppUpdateCheckResult.Current(version, FALLBACK_URL, "- Fixed settings")
@@ -37,8 +37,8 @@ class GitHubReleaseUpdateCheckerTest {
               "body": "## What's Changed\n\n- Fixed settings\n- Hardened updates\n\n**Full Changelog**: ignored",
               "assets": [
                 {"name":"hermes-webui-v1.1.1.apk","browser_download_url":"https://github.com/wrong.apk"},
-                {"name":"hermes-webui-v1.1.1-github.apk","browser_download_url":"http://github.com/insecure.apk"},
-                {"name":"hermes-webui-v1.1.1-github.apk","browser_download_url":"https://github.com/hermes-webui/hermes-android/releases/download/v1.1.1/hermes-webui-v1.1.1-github.apk"}
+                {"name":"hermes-webui-v1.1.1-custom.apk","browser_download_url":"http://github.com/insecure.apk"},
+                {"name":"hermes-webui-v1.1.1-custom.apk","browser_download_url":"https://github.com/hermes-webui/hermes-android/releases/download/v1.1.1/hermes-webui-v1.1.1-custom.apk"}
               ]
             }
             """.trimIndent()
@@ -46,7 +46,7 @@ class GitHubReleaseUpdateCheckerTest {
 
         val available = result as AppUpdateCheckResult.Available
         assertThat(available.version).isEqualTo("1.1.1")
-        assertThat(available.fileName).isEqualTo("hermes-webui-v1.1.1-github.apk")
+        assertThat(available.fileName).isEqualTo("hermes-webui-v1.1.1-custom.apk")
         assertThat(available.downloadUrl).startsWith("https://github.com/")
         assertThat(available.releaseNotes).isEqualTo("- Fixed settings\n- Hardened updates")
         assertThat(available.body).contains("Hermes 1.1.1 is available")

@@ -366,12 +366,12 @@ Current checked-in release metadata:
 - License: [MIT](LICENSE)
 
 If you want access to the Play release, install from Google Play or sideload the
-GitHub APK from the [Releases page](https://github.com/hermes-webui/hermes-android/releases).
+GitHub APK from the [Releases page](https://github.com/pecuna/hermes-android/releases).
 
 ## Quick Start
 
 ```powershell
-git clone https://github.com/hermes-webui/hermes-android.git
+git clone https://github.com/pecuna/hermes-android.git
 cd hermes-android
 .\gradlew.bat assembleDebug --no-daemon
 ```
