@@ -115,7 +115,7 @@ extensions.configure<ApplicationExtension>("android") {
     }
 
     defaultConfig {
-        applicationId = "com.hermeswebui.android"
+        applicationId = "tech.iskren.hermeswebui.android"
         minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode

@@ -13,6 +13,8 @@ import org.junit.Test
  * - Issue #127 (fork-adjusted): WebView certificate acceptance is scoped by
  *   AgentCertificatePolicy to the user-configured agent host; every other host
  *   is still cancelled.
+ * - Fork identity: applicationId tech.iskren.hermeswebui.android so this build
+ *   installs alongside the official app.
  * - Issue #7: Android never writes the WebUI dashboard configuration.
  * - Issues #6 / #35: no long-press interception that would break text selection.
  * - Declared permissions that WebUI voice, notifications and LAN access depend on.
