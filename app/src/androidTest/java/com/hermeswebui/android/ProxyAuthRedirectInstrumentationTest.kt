@@ -1248,7 +1248,10 @@ class ProxyAuthRedirectInstrumentationTest {
                             viewModel.onPageStarted(newUrl)
                             webView.webViewClient.onReceivedError(webView, mainFrameRequest(newUrl), error)
                             assertThat(listOf(oldNetworkRestarted, oldSslRestarted)).containsExactly(false, false).inOrder()
-                            assertThat(currentSslRestarted).isTrue()
+                            // Fork policy: certificate errors on the configured agent host are
+                            // proceeded (self-signed acceptance), so they no longer start the
+                            // reconnect flow by themselves; the main-frame error still does.
+                            assertThat(currentSslRestarted).isFalse()
                             assertThat(viewModel.uiState.value.isReconnecting).isTrue()
                         }
                     } finally {

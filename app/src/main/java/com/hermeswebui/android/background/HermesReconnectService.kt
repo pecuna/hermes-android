@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.net.HttpURLConnection
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import java.net.URLEncoder
 
 class HermesReconnectService : Service() {
@@ -484,6 +485,7 @@ class HermesReconnectService : Service() {
         }.getOrNull() ?: return
 
         val connection = (runCatching { url.openConnection() as HttpURLConnection }.getOrNull()) ?: return
+        AgentCertificatePolicy.applyToAgentConnection(connection, listOf(baseUrl))
         activeStreamConnection = connection
         try {
             connection.requestMethod = "GET"

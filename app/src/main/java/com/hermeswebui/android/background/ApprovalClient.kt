@@ -1,6 +1,7 @@
 package com.hermeswebui.android.background
 
 import com.hermeswebui.android.data.resolveHermesEndpoint
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
@@ -27,6 +28,7 @@ internal object ApprovalClient {
         }.getOrNull() ?: return null
 
         val connection = (runCatching { url.openConnection() as HttpURLConnection }.getOrNull()) ?: return null
+        AgentCertificatePolicy.applyToAgentConnection(connection, listOf(baseUrl))
         return try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 4_000
@@ -64,6 +66,7 @@ internal object ApprovalClient {
         }.toString()
 
         val connection = (runCatching { url.openConnection() as HttpURLConnection }.getOrNull()) ?: return false
+        AgentCertificatePolicy.applyToAgentConnection(connection, listOf(baseUrl))
         return try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 4_000

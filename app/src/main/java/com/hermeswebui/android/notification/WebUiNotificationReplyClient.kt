@@ -6,6 +6,7 @@ import com.hermeswebui.android.core.security.UrlOrigins
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import java.net.URI
 import java.util.Timer
 import java.util.TimerTask
@@ -20,6 +21,7 @@ internal object WebUiNotificationReplyClient {
             ?: return NotificationReplyResult.Rejected
         val endpoint = URI(endpointUrl(target.targetUrl)).toURL()
         val connection = endpoint.openConnection() as HttpURLConnection
+        AgentCertificatePolicy.applyToAgentConnection(connection, listOf(target.targetUrl))
         val timeout = object : TimerTask() {
             override fun run() { connection.disconnect() }
         }

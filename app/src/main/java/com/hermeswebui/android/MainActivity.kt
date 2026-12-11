@@ -120,6 +120,7 @@ import com.hermeswebui.android.core.security.ProxyAuthNavigation
 import com.hermeswebui.android.core.security.UrlOrigins
 import com.hermeswebui.android.core.security.UrlPolicy
 import com.hermeswebui.android.core.security.WebTrustPolicy
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import com.hermeswebui.android.webview.ClipboardImagePolicy
 import com.hermeswebui.android.webview.HermesClipboardBridgeCoordinator
 import com.hermeswebui.android.webview.HermesWebView
@@ -1202,8 +1203,29 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
+                    if (discardOutdatedCredentialCallback(error?.url)) {
+                        handler?.cancel()
+                        return
+                    }
+                    val sslSettings = viewModel.uiState.value.settings
+                    if (AgentCertificatePolicy.isAgentUrl(
+                            error?.url,
+                            listOf(sslSettings.serverUrl, sslSettings.dashboardUrl)
+                        )
+                    ) {
+                        handler?.proceed()
+                        DiagnosticsLogger.record(
+                            this@MainActivity,
+                            "webview_ssl_self_signed_accepted",
+                            mapOf(
+                                "origin" to DiagnosticsLogger.originOnly(error?.url),
+                                "path" to DiagnosticsLogger.pathOnly(error?.url),
+                                "primary_error" to error?.primaryError?.toString()
+                            )
+                        )
+                        return
+                    }
                     handler?.cancel()
-                    if (discardOutdatedCredentialCallback(error?.url)) return
                     DiagnosticsLogger.record(
                         this@MainActivity,
                         "webview_ssl_error",

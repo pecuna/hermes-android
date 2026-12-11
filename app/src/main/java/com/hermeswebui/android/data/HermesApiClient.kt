@@ -2,6 +2,7 @@ package com.hermeswebui.android.data
 
 import android.webkit.CookieManager
 import com.hermeswebui.android.core.security.ProxyAuthNavigation
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -162,6 +163,7 @@ object HermesApiClient {
         try {
             val url = resolveHermesEndpoint(baseUrl, "/api/status").toURL()
             val conn = url.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = timeoutMs
             conn.readTimeout = timeoutMs
@@ -185,6 +187,7 @@ object HermesApiClient {
             probedUrl = statusUri.toString()
             val url = statusUri.toURL()
             val conn = url.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
@@ -345,6 +348,7 @@ object HermesApiClient {
         try {
             val rootUrl = hermesBaseUri(baseUrl).toURL()
             val conn = rootUrl.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
@@ -565,6 +569,7 @@ object HermesApiClient {
         try {
             val url = resolveHermesEndpoint(baseUrl, RECONNECT_SSE_PATH).toURL()
             val conn = url.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
@@ -598,6 +603,7 @@ object HermesApiClient {
         try {
             val url = resolveHermesEndpoint(baseUrl, "/api/sessions/gateway/stream?probe=1").toURL()
             val conn = url.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS
@@ -636,6 +642,7 @@ object HermesApiClient {
         try {
             val statusUrl = resolveHermesEndpoint(baseUrl, "/api/status").toURL()
             val conn = statusUrl.openConnection() as HttpURLConnection
+            AgentCertificatePolicy.applyToAgentConnection(conn, listOf(baseUrl))
             conn.requestMethod = "GET"
             conn.connectTimeout = TIMEOUT_MS
             conn.readTimeout = TIMEOUT_MS

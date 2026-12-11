@@ -10,7 +10,9 @@ import org.junit.Test
  * deliberately blunt: they fail on the shape of the code, not on behavior, so a future change
  * that reintroduces a documented regression is stopped before it reaches a device.
  *
- * - Issue #127: certificate validation is never bypassed in the WebView.
+ * - Issue #127 (fork-adjusted): WebView certificate acceptance is scoped by
+ *   AgentCertificatePolicy to the user-configured agent host; every other host
+ *   is still cancelled.
  * - Issue #7: Android never writes the WebUI dashboard configuration.
  * - Issues #6 / #35: no long-press interception that would break text selection.
  * - Declared permissions that WebUI voice, notifications and LAN access depend on.
@@ -48,14 +50,25 @@ class WebViewSecurityContractTest {
     }
 
     @Test
-    fun `ssl errors are always cancelled and never proceeded`() {
+    fun `ssl errors proceed only under the configured agent host guard`() {
+        // Fork policy (pecuna/hermes-android): self-signed certificates are accepted only for
+        // user-configured Hermes agent hosts, guarded by AgentCertificatePolicy.isAgentUrl.
+        // Upstream contract: every other certificate error is cancelled.
         val overrides = codeOnly.flatMap { (path, text) ->
             bodiesOf(text, "override fun onReceivedSslError(").map { path to it }
         }
         assertThat(overrides).isNotEmpty()
         overrides.forEach { (path, body) ->
             assertWithMessage("$path onReceivedSslError").that(body).contains("cancel()")
-            assertWithMessage("$path onReceivedSslError").that(body).doesNotContain("proceed")
+            val proceedCalls = body.split(".proceed()").size - 1
+            assertWithMessage("$path onReceivedSslError").that(proceedCalls).isAtMost(1)
+            if (proceedCalls == 1) {
+                assertWithMessage("$path onReceivedSslError proceed must stay guarded")
+                    .that(body).contains("AgentCertificatePolicy.isAgentUrl(")
+                assertWithMessage("$path onReceivedSslError guard must precede proceed")
+                    .that(body.indexOf("AgentCertificatePolicy.isAgentUrl("))
+                    .isLessThan(body.indexOf(".proceed()"))
+            }
         }
     }
 
