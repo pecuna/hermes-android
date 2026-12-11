@@ -300,9 +300,17 @@ class MainActivity : ComponentActivity() {
 
     private data class PendingHttpAuthPrompt(
         val handler: HttpAuthHandler,
+        val host: String,
+        val remember: Boolean,
         var dialog: AlertDialog? = null,
         var resolved: Boolean = false
     )
+
+    // Fork: credentials offered to the server since the last page load, per host. A re-challenge
+    // for a host listed here means the credential was rejected, so it is purged and the user is
+    // prompted again. Credentials are written to the encrypted store only after the page finishes
+    // loading, which is the first reliable proof the credential was accepted.
+    private val attemptedHttpAuth = mutableMapOf<String, Pair<String, String>>()
 
     private var lastBackPressTime: Long = 0
     private var backPressExitStage: Int = 0
@@ -1136,6 +1144,7 @@ class MainActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (discardOutdatedCredentialCallback(url)) return
+                    confirmPendingHttpAuthRetention(url)
                     clearStaleHistoryAfterNavigation(view, url)
                     applyHermesWebViewCompatibilityFixes(view, url)
                     detectLoadedServerType(view)
@@ -1528,6 +1537,19 @@ class MainActivity : ComponentActivity() {
             handler.cancel()
             return
         }
+        val authHost = host?.trim()?.lowercase().orEmpty()
+        if (authHost.isNotBlank()) {
+            if (attemptedHttpAuth.containsKey(authHost)) {
+                settingsRepository.clearHttpAuthCredentials(authHost)
+                attemptedHttpAuth.remove(authHost)
+            } else {
+                settingsRepository.getHttpAuthCredentials(authHost)?.let { stored ->
+                    attemptedHttpAuth[authHost] = stored
+                    handler.proceed(stored.first, stored.second)
+                    return
+                }
+            }
+        }
         runOnUiThread {
             if (isFinishing || isDestroyed) {
                 handler.cancel()
@@ -1538,7 +1560,7 @@ class MainActivity : ComponentActivity() {
                 return@runOnUiThread
             }
 
-            val prompt = PendingHttpAuthPrompt(handler)
+            val prompt = PendingHttpAuthPrompt(handler, authHost, remember = true)
             pendingHttpAuthPrompt = prompt
             val username = EditText(this).apply {
                 hint = "Username"
@@ -1595,7 +1617,17 @@ class MainActivity : ComponentActivity() {
         if (prompt.resolved) return
         prompt.resolved = true
         if (pendingHttpAuthPrompt === prompt) pendingHttpAuthPrompt = null
+        if (prompt.remember && prompt.host.isNotBlank()) {
+            attemptedHttpAuth[prompt.host] = username to password
+        }
         prompt.handler.proceed(username, password)
+    }
+
+    /** Persists offered HTTP auth credentials once the protected page loads without re-challenge. */
+    private fun confirmPendingHttpAuthRetention(url: String?) {
+        val authHost = url?.let { Uri.parse(it).host }?.lowercase() ?: return
+        val offered = attemptedHttpAuth.remove(authHost) ?: return
+        settingsRepository.saveHttpAuthCredentials(authHost, offered.first, offered.second)
     }
 
     private fun confirmProxySignInRedirect(serverUrl: String, origin: String, target: String) {

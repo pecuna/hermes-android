@@ -51,6 +51,30 @@ class SettingsRepository(context: Context) : SettingsStore {
         }
     }
 
+    fun getHttpAuthCredentials(host: String): Pair<String, String>? {
+        val username = sharedPreferences.getString(httpAuthUserKey(host), null)
+        val password = sharedPreferences.getString(httpAuthPassKey(host), null)
+        return if (username != null && password != null) username to password else null
+    }
+
+    fun saveHttpAuthCredentials(host: String, username: String, password: String) {
+        sharedPreferences.edit {
+            putString(httpAuthUserKey(host), username)
+            putString(httpAuthPassKey(host), password)
+        }
+    }
+
+    fun clearHttpAuthCredentials(host: String) {
+        sharedPreferences.edit {
+            remove(httpAuthUserKey(host))
+            remove(httpAuthPassKey(host))
+        }
+    }
+
+    private fun httpAuthUserKey(host: String) = KEY_HTTP_AUTH_USER_PREFIX + host.lowercase()
+
+    private fun httpAuthPassKey(host: String) = KEY_HTTP_AUTH_PASS_PREFIX + host.lowercase()
+
     init {
         // Migrate away from storing dashboard URLs in Android preferences.
         // Versions before 0.1.5 stored a dashboard URL in SharedPreferences and injected it
@@ -593,6 +617,8 @@ class SettingsRepository(context: Context) : SettingsStore {
         private const val KEY_REQUIRE_VPN_FOR_TAILSCALE_ENABLED = "require_vpn_for_tailscale_enabled"
         private const val KEY_VPN_LAUNCH_PACKAGE = "vpn_launch_package"
         private const val KEY_REMEMBER_HTTP_AUTH_ENABLED = "remember_http_auth_enabled"
+        private const val KEY_HTTP_AUTH_USER_PREFIX = "http_auth_user@"
+        private const val KEY_HTTP_AUTH_PASS_PREFIX = "http_auth_pass@"
         private const val KEY_HTTP_AUTH_CREDENTIALS = "http_auth_credentials"
         private const val KEY_BROWSER_SIGN_IN_ENABLED = "browser_sign_in_enabled"
         private const val KEY_DEBUG_LOGGING_ENABLED = "debug_logging_enabled"

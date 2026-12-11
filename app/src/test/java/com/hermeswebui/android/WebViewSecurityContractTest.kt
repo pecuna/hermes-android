@@ -131,8 +131,13 @@ class WebViewSecurityContractTest {
         assertThat(untrusted).contains("return")
         assertThat(untrusted.indexOf("handler.cancel()")).isLessThan(untrusted.indexOf("return"))
         assertThat(prompt.indexOf("isTrustedHttpAuthHost(host)"))
-            .isLessThan(prompt.indexOf("PendingHttpAuthPrompt(handler)"))
-        assertThat(prompt).doesNotContain("handler.proceed(")
+            .isLessThan(prompt.indexOf("PendingHttpAuthPrompt(handler, authHost, remember = true)"))
+        // Fork adjustment: per-host encrypted credential storage replaces the upstream
+        // never-persist contract. A silent proceed is permitted only for credentials read back
+        // from the encrypted store, after the trusted-host gate has already returned.
+        assertThat(prompt).contains("getHttpAuthCredentials(authHost)?.let { stored ->")
+        assertThat(Regex("""handler\.proceed\(""").findAll(prompt).count()).isEqualTo(1)
+        assertThat(prompt).contains("handler.proceed(stored.first, stored.second)")
         assertThat(prompt).contains("setOnClickListener")
         assertThat(prompt.indexOf("setOnClickListener"))
             .isLessThan(prompt.indexOf("proceedHttpAuthPrompt(prompt, enteredUsername, enteredPassword)"))
@@ -280,5 +285,27 @@ class WebViewSecurityContractTest {
             from = end
         }
         return bodies
+    }
+
+    @Test
+    fun httpAuthCredentialsAutoFillPerHostAndPersistOnlyAfterPageLoad() {
+        val main = codeOnly.getValue("java/com/hermeswebui/android/MainActivity.kt")
+        val promptSection = main.substringAfter("private fun showHttpAuthPrompt")
+            .substringBefore("private fun cancelHttpAuthPrompt")
+        assertWithMessage("stored HTTP auth credentials must be offered before prompting")
+            .that(promptSection.contains("settingsRepository.getHttpAuthCredentials("))
+            .isTrue()
+        assertWithMessage("rejected stored credentials must be purged so a stale password cannot loop")
+            .that(promptSection.contains("settingsRepository.clearHttpAuthCredentials("))
+            .isTrue()
+        val proceedSection = main.substringAfter("private fun proceedHttpAuthPrompt")
+            .substringBefore("private fun")
+        assertWithMessage("sign-in must not write credentials before the page load confirms them")
+            .that(proceedSection.contains("settingsRepository.saveHttpAuthCredentials("))
+            .isFalse()
+        val settings = codeOnly.getValue("java/com/hermeswebui/android/data/SettingsRepository.kt")
+        assertWithMessage("HTTP auth credentials must live in the encrypted preferences store")
+            .that(settings.contains("EncryptedSharedPreferences.create("))
+            .isTrue()
     }
 }
