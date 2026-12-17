@@ -353,4 +353,30 @@ class WebViewSecurityContractTest {
             .that(helper.contains("getElementById("))
             .isTrue()
     }
+
+    @Test
+    fun consentDialogLinksToCertificateViewer() {
+        val main = kotlinSources.entries.first { it.key.endsWith("MainActivity.kt") }.value
+        assertWithMessage("consent dialog must offer a tappable certificate viewer link")
+            .that(
+                main.contains("ClickableSpan") &&
+                    main.contains("CertificateViewer.show(") &&
+                    main.contains("LinkMovementMethod")
+            )
+            .isTrue()
+    }
+
+    @Test
+    fun certificateViewerExposesChainDetailsAndFallback() {
+        val viewer = kotlinSources.entries.first { it.key.endsWith("CertificateViewer.kt") }.value
+        assertWithMessage("viewer must read the real chain and show identity, validity and fingerprints")
+            .that(
+                viewer.contains("peerCertificates") &&
+                    viewer.contains("runOnUiThread") &&
+                    viewer.contains("SHA-256") &&
+                    viewer.contains("subjectAlternativeNames") &&
+                    viewer.contains("summaryText")
+            )
+            .isTrue()
+    }
 }

@@ -2546,15 +2546,29 @@ class MainActivity : ComponentActivity() {
             handler?.cancel()
             return
         }
-        val message = "Hermes Lab cannot verify the HTTPS certificate for " + host +
+        val warning = "Hermes Lab cannot verify the HTTPS certificate for " + host +
             " (" + sslErrorDescription(error.primaryError) +
             "). Trusting this host disables certificate validation for it, so anyone able" +
             " to intercept the network path could read or modify this traffic. Continue only" +
             " for agents you own on networks you control."
+        val viewLink = " View the certificate details before deciding."
+        val spannable = android.text.SpannableString(warning + viewLink)
+        spannable.setSpan(
+            object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: android.view.View) {
+                    com.hermeswebui.android.core.security.CertificateViewer.show(
+                        this@MainActivity, error.url, host
+                    )
+                }
+            },
+            warning.length,
+            spannable.length,
+            android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
         runCatching {
-            android.app.AlertDialog.Builder(this)
+            val dialog = android.app.AlertDialog.Builder(this)
                 .setTitle("Untrusted HTTPS certificate")
-                .setMessage(message)
+                .setMessage(spannable)
                 .setCancelable(false)
                 .setPositiveButton("Always trust " + host) { _, _ ->
                     sslPromptHosts.remove(host)
@@ -2581,7 +2595,13 @@ class MainActivity : ComponentActivity() {
                     runCatching { handler?.cancel() }
                     viewModel.onPageError("SSL validation failed for this page.", false)
                 }
-                .show()
+                .create()
+            dialog.show()
+            dialog.setOnShowListener {
+                (dialog.findViewById(android.R.id.message) as? android.widget.TextView)
+                    ?.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+            }
+
         }.onFailure {
             sslPromptHosts.remove(host)
             runCatching { handler?.cancel() }
