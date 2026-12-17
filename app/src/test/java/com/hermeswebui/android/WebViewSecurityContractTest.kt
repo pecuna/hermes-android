@@ -52,26 +52,43 @@ class WebViewSecurityContractTest {
     }
 
     @Test
-    fun `ssl errors proceed only under the configured agent host guard`() {
-        // Fork policy (pecuna/hermes-android): self-signed certificates are accepted only for
-        // user-configured Hermes agent hosts, guarded by AgentCertificatePolicy.isAgentUrl.
-        // Upstream contract: every other certificate error is cancelled.
+    fun `ssl errors require an explicit user trust decision`() {
+        // Fork policy (pecuna/hermes-android): certificate errors on configured agent hosts
+        // are never accepted automatically. The user is asked once per host; a remembered
+        // decision (persistent or session-scoped) gates every later proceed, so switching
+        // between agents does not ask again.
         val overrides = codeOnly.flatMap { (path, text) ->
             bodiesOf(text, "override fun onReceivedSslError(").map { path to it }
         }
         assertThat(overrides).isNotEmpty()
         overrides.forEach { (path, body) ->
-            assertWithMessage("$path onReceivedSslError").that(body).contains("cancel()")
+            assertWithMessage(path + " onReceivedSslError").that(body).contains("cancel()")
             val proceedCalls = body.split(".proceed()").size - 1
-            assertWithMessage("$path onReceivedSslError").that(proceedCalls).isAtMost(1)
+            assertWithMessage(path + " onReceivedSslError").that(proceedCalls).isAtMost(1)
             if (proceedCalls == 1) {
-                assertWithMessage("$path onReceivedSslError proceed must stay guarded")
+                assertWithMessage(path + " proceed must stay scoped to configured agent hosts")
                     .that(body).contains("AgentCertificatePolicy.isAgentUrl(")
-                assertWithMessage("$path onReceivedSslError guard must precede proceed")
-                    .that(body.indexOf("AgentCertificatePolicy.isAgentUrl("))
+                assertWithMessage(path + " proceed must require an explicit user decision")
+                    .that(body).contains("AgentCertificatePolicy.isUserTrustedUrl(")
+                assertWithMessage(path + " untrusted agent certificate errors must prompt the user")
+                    .that(body).contains("promptUntrustedAgentCertificate(")
+                assertWithMessage(path + " user-trust guard must precede proceed")
+                    .that(body.indexOf("AgentCertificatePolicy.isUserTrustedUrl("))
                     .isLessThan(body.indexOf(".proceed()"))
             }
         }
+        val mainActivity = codeOnly.entries.first { it.key.endsWith("MainActivity.kt") }.value
+        val prompt = bodiesOf(mainActivity, "private fun promptUntrustedAgentCertificate(").single()
+        assertWithMessage("prompt must offer persistent trust, session trust and rejection")
+            .that(prompt)
+            .contains("setPositiveButton(")
+        assertThat(prompt).contains("setNeutralButton(")
+        assertThat(prompt).contains("setNegativeButton(")
+        assertThat(prompt).contains("AgentCertificatePolicy.trustHostPersistently(")
+        assertThat(prompt).contains("AgentCertificatePolicy.trustHostForSession(")
+        assertWithMessage("process entry points must configure the persistent trust store")
+            .that(mainActivity)
+            .contains("AgentCertificatePolicy.configurePersistentStore(")
     }
 
     @Test
@@ -83,7 +100,8 @@ class WebViewSecurityContractTest {
                 .sumOf { Regex("""\bSslErrorHandler\b""").findAll(it).count() }
         }
         val overrides = codeOnly.values.sumOf { Regex("""override fun onReceivedSslError\(""").findAll(it).count() }
-        assertThat(uses).isEqualTo(overrides)
+        val promptHelpers = codeOnly.values.sumOf { it.split("private fun promptUntrustedAgentCertificate(").size - 1 }
+        assertThat(uses).isEqualTo(overrides + promptHelpers)
     }
 
     @Test

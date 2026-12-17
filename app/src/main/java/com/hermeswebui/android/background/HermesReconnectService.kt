@@ -29,6 +29,8 @@ import java.net.HttpURLConnection
 import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import java.net.URLEncoder
 
+import com.hermeswebui.android.data.SettingsRepository
+
 class HermesReconnectService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sessionStreamJob: Job? = null
@@ -60,6 +62,7 @@ class HermesReconnectService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AgentCertificatePolicy.configurePersistentStore(SettingsRepository(applicationContext))
         val pollIntervalSeconds = intent
             ?.getIntExtra(EXTRA_POLL_INTERVAL_SECONDS, DEFAULT_POLL_INTERVAL_SECONDS)
             ?: DEFAULT_POLL_INTERVAL_SECONDS

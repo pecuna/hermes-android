@@ -14,6 +14,7 @@ import com.hermeswebui.android.MainActivity
 import com.hermeswebui.android.R
 import com.hermeswebui.android.background.ReconnectSessionStreamSupport
 import com.hermeswebui.android.core.security.UrlPolicy
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import com.hermeswebui.android.core.security.WebTrustPolicy
 import com.hermeswebui.android.data.SettingsRepository
 import com.hermeswebui.android.launcher.AppShortcuts
@@ -101,6 +102,7 @@ internal object NotificationReplyActions {
 
 class HermesNotificationReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        AgentCertificatePolicy.configurePersistentStore(SettingsRepository(context.applicationContext))
         if (intent.action == HermesNotificationSlot.ACTION_DISMISS) {
             HermesNotificationSlot.dismiss(context, intent.getStringExtra(HermesNotificationSlot.EXTRA_TOKEN))
             return

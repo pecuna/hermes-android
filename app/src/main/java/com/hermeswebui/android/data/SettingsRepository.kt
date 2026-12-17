@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.hermeswebui.android.core.security.AgentCertificatePolicy
 import com.hermeswebui.android.core.security.UrlOrigins
 import com.hermeswebui.android.server.SelectedServerNavigation
 import com.hermeswebui.android.server.ServerProfileRules
@@ -12,7 +13,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 @Suppress("DEPRECATION")
-class SettingsRepository(context: Context) : SettingsStore {
+class SettingsRepository(context: Context) : SettingsStore, AgentCertificatePolicy.PersistentHostTrustStore {
     private val sharedPreferences = EncryptedSharedPreferences.create(
         context,
         FILE_NAME,
@@ -601,6 +602,21 @@ class SettingsRepository(context: Context) : SettingsStore {
         return ServerProfileRules.normalizeUrl(url)
     }
 
+    override fun acceptedInsecureHosts(): Set<String> {
+        return sharedPreferences.getStringSet(KEY_INSECURE_TLS_TRUSTED_HOSTS, emptySet())?.toSet()
+            ?: emptySet()
+    }
+
+    override fun acceptInsecureHost(host: String) {
+        val updated = acceptedInsecureHosts().toMutableSet()
+        updated.add(host)
+        sharedPreferences.edit { putStringSet(KEY_INSECURE_TLS_TRUSTED_HOSTS, updated) }
+    }
+
+    override fun revokeInsecureHosts() {
+        sharedPreferences.edit { remove(KEY_INSECURE_TLS_TRUSTED_HOSTS) }
+    }
+
     companion object {
         private val serverUrlPersistenceLock = Any()
         private const val FILE_NAME = "hermes_secure_prefs"
@@ -634,6 +650,7 @@ class SettingsRepository(context: Context) : SettingsStore {
         private const val KEY_CLIENT_CERT_URI = "client_cert_uri"
         private const val KEY_CLIENT_CERT_PASSWORD = "client_cert_password"
         private const val KEY_LAST_MIGRATION_VERSION = "last_migration_version"
+        private const val KEY_INSECURE_TLS_TRUSTED_HOSTS = "insecure_tls_trusted_hosts"
         private const val DEFAULT_VPN_LAUNCH_PACKAGE = "com.tailscale.ipn"
         private const val DEFAULT_RECONNECT_POLL_INTERVAL_SECONDS = 1
         private const val MIN_RECONNECT_POLL_INTERVAL_SECONDS = 1

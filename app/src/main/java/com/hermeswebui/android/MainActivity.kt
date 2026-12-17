@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var viewModel: MainViewModel
     private lateinit var webView: HermesWebView
     private lateinit var settingsRepository: SettingsRepository
+    private val sslPromptHosts: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     private var urlPolicy = UrlPolicy(emptySet())
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -403,6 +404,7 @@ class MainActivity : ComponentActivity() {
         val defaultUrl = getString(R.string.default_server_url)
         val defaultDashboardUrl = getString(R.string.default_dashboard_url)
         settingsRepository = SettingsRepository(applicationContext)
+        AgentCertificatePolicy.configurePersistentStore(settingsRepository)
         viewModel = ViewModelProvider(
             this,
             MainViewModelFactory(settingsRepository, settingsRepository, defaultUrl, defaultDashboardUrl)
@@ -1227,16 +1229,20 @@ class MainActivity : ComponentActivity() {
                             listOf(sslSettings.serverUrl, sslSettings.dashboardUrl)
                         )
                     ) {
-                        handler?.proceed()
-                        DiagnosticsLogger.record(
-                            this@MainActivity,
-                            "webview_ssl_self_signed_accepted",
-                            mapOf(
-                                "origin" to DiagnosticsLogger.originOnly(error?.url),
-                                "path" to DiagnosticsLogger.pathOnly(error?.url),
-                                "primary_error" to error?.primaryError?.toString()
+                        if (AgentCertificatePolicy.isUserTrustedUrl(error?.url)) {
+                            handler?.proceed()
+                            DiagnosticsLogger.record(
+                                this@MainActivity,
+                                "webview_ssl_user_trusted_host_accepted",
+                                mapOf(
+                                    "origin" to DiagnosticsLogger.originOnly(error?.url),
+                                    "path" to DiagnosticsLogger.pathOnly(error?.url),
+                                    "primary_error" to error?.primaryError?.toString()
+                                )
                             )
-                        )
+                            return
+                        }
+                        promptUntrustedAgentCertificate(handler, error)
                         return
                     }
                     handler?.cancel()
@@ -2524,6 +2530,70 @@ class MainActivity : ComponentActivity() {
 
     private fun matchesConfiguredDashboardRoute(url: String?): Boolean {
         return currentWebTrustPolicy().isConfiguredDashboardRoute(url)
+    }
+
+    private fun promptUntrustedAgentCertificate(
+        handler: SslErrorHandler?,
+        error: android.net.http.SslError?
+    ) {
+        val url = error?.url
+        val host = AgentCertificatePolicy.normalizedHost(url)
+        if (host == null || error == null) {
+            handler?.cancel()
+            return
+        }
+        if (!sslPromptHosts.add(host)) {
+            handler?.cancel()
+            return
+        }
+        val message = "Hermes Lab cannot verify the HTTPS certificate for " + host +
+            " (" + sslErrorDescription(error.primaryError) +
+            "). Trusting this host disables certificate validation for it, so anyone able" +
+            " to intercept the network path could read or modify this traffic. Continue only" +
+            " for agents you own on networks you control."
+        runCatching {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Untrusted HTTPS certificate")
+                .setMessage(message)
+                .setCancelable(false)
+                .setPositiveButton("Always trust " + host) { _, _ ->
+                    sslPromptHosts.remove(host)
+                    AgentCertificatePolicy.trustHostPersistently(url)
+                    DiagnosticsLogger.record(
+                        this,
+                        "webview_ssl_user_trusted_always",
+                        mapOf("origin" to DiagnosticsLogger.originOnly(url))
+                    )
+                    runCatching { handler?.proceed() }
+                }
+                .setNeutralButton("Trust for this session only") { _, _ ->
+                    sslPromptHosts.remove(host)
+                    AgentCertificatePolicy.trustHostForSession(url)
+                    DiagnosticsLogger.record(
+                        this,
+                        "webview_ssl_user_trusted_session",
+                        mapOf("origin" to DiagnosticsLogger.originOnly(url))
+                    )
+                    runCatching { handler?.proceed() }
+                }
+                .setNegativeButton("Reject") { _, _ ->
+                    sslPromptHosts.remove(host)
+                    runCatching { handler?.cancel() }
+                    viewModel.onPageError("SSL validation failed for this page.", false)
+                }
+                .show()
+        }.onFailure {
+            sslPromptHosts.remove(host)
+            runCatching { handler?.cancel() }
+        }
+    }
+
+    private fun sslErrorDescription(code: Int): String = when (code) {
+        android.net.http.SslError.SSL_UNTRUSTED -> "untrusted certificate authority (self-signed or private CA)"
+        android.net.http.SslError.SSL_EXPIRED -> "certificate expired"
+        android.net.http.SslError.SSL_IDMISMATCH -> "certificate issued for a different hostname"
+        android.net.http.SslError.SSL_NOTYETVALID -> "certificate not yet valid"
+        else -> "certificate error code " + code
     }
 
     private fun currentWebTrustPolicy(): WebTrustPolicy {
