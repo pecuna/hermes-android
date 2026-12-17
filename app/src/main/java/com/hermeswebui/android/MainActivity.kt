@@ -2596,11 +2596,13 @@ class MainActivity : ComponentActivity() {
                     viewModel.onPageError("SSL validation failed for this page.", false)
                 }
                 .create()
-            dialog.show()
             dialog.setOnShowListener {
                 (dialog.findViewById(android.R.id.message) as? android.widget.TextView)
                     ?.movementMethod = android.text.method.LinkMovementMethod.getInstance()
             }
+            dialog.show()
+            (dialog.findViewById(android.R.id.message) as? android.widget.TextView)
+                ?.movementMethod = android.text.method.LinkMovementMethod.getInstance()
 
         }.onFailure {
             sslPromptHosts.remove(host)

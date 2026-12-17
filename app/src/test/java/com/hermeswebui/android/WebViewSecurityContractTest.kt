@@ -379,4 +379,19 @@ class WebViewSecurityContractTest {
             )
             .isTrue()
     }
+
+    @Test
+    fun linkMovementIsArmedBeforeDialogShows() {
+        val main = kotlinSources.entries.first { it.key.endsWith("MainActivity.kt") }.value
+        val consent = main.substringAfter("private fun promptUntrustedAgentCertificate")
+        val listener = consent.indexOf("setOnShowListener")
+        val shown = consent.indexOf("dialog.show()")
+        val appliedAfter = consent.indexOf("movementMethod", shown + 1)
+        assertWithMessage(
+            "the link movement method must be armed before show() and applied again after show(); " +
+                "a listener attached after show() never fires and the certificate link stays dead"
+        )
+            .that(listener in 1 until shown && appliedAfter > shown)
+            .isTrue()
+    }
 }
