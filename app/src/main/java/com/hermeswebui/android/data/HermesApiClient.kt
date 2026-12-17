@@ -43,6 +43,8 @@ object HermesApiClient {
         AUTH_REQUIRED,
         SETUP_REQUIRED,
         UNREACHABLE,
+        /** The agent presented an HTTPS certificate the device has no recorded consent for. */
+        TLS_CONSENT_REQUIRED,
         NOT_HERMES,
         REDIRECTED,
         UNKNOWN_ERROR
@@ -302,11 +304,19 @@ object HermesApiClient {
                 )
             }
             exception is SSLHandshakeException || exception is SSLProtocolException || exception is SSLException || exception.message.orEmpty().contains("ssl", ignoreCase = true) -> {
-                ServerReadinessResult(
-                    isReady = false,
-                    message = "Could not connect securely. Check whether this Hermes server should use http:// instead of https://.",
-                    status = ServerReadinessStatus.UNREACHABLE
-                )
+                if (!AgentCertificatePolicy.isUserTrustedUrl(baseUrl)) {
+                    ServerReadinessResult(
+                        isReady = false,
+                        message = "This agent uses an HTTPS certificate that this device has not been asked to trust.",
+                        status = ServerReadinessStatus.TLS_CONSENT_REQUIRED
+                    )
+                } else {
+                    ServerReadinessResult(
+                        isReady = false,
+                        message = "Could not connect securely. Check whether this Hermes server should use http:// instead of https://.",
+                        status = ServerReadinessStatus.UNREACHABLE
+                    )
+                }
             }
             else -> {
                 ServerReadinessResult(

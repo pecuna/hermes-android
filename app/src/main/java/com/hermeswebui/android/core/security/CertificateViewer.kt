@@ -109,6 +109,13 @@ object CertificateViewer {
                 .append(" to ").append(fmt.format(cert.notAfter))
             sb.append("\nSHA-256: ").append(digest)
         }
+        if (chain.size == 1) {
+            sb.append(
+                "\n\nNote: the server presented only its leaf certificate; the issuing CA\n"
+                    + "certificate was not sent by the server, so the rest of the chain is\n"
+                    + "not visible here."
+            )
+        }
         return sb.toString()
     }
 

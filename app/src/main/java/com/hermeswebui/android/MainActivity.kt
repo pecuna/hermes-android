@@ -2546,9 +2546,38 @@ class MainActivity : ComponentActivity() {
             handler?.cancel()
             return
         }
-        val warning = "Hermes Lab cannot verify the HTTPS certificate for " + host +
-            " (" + sslErrorDescription(error.primaryError) +
-            "). Trusting this host disables certificate validation for it, so anyone able" +
+        showAgentCertificateDecisionDialog(
+            url,
+            sslErrorDescription(error.primaryError),
+            onAccepted = {
+                sslPromptHosts.remove(host)
+                runCatching { handler?.proceed() }
+            },
+            onRejected = {
+                sslPromptHosts.remove(host)
+                runCatching { handler?.cancel() }
+                viewModel.onPageError("SSL validation failed for this page.", false)
+            }
+        )
+    }
+
+    /**
+     * Shared untrusted-certificate consent dialog used by the WebView SSL handler and by the
+     * native server-validation flow, so every agent connection asks with the certificate
+     * inspectable. Records persistent or session trust for the host; callers own follow-up.
+     * Returns false when the dialog could not be shown (caller should fall back).
+     */
+    fun showAgentCertificateDecisionDialog(
+        url: String?,
+        primaryErrorText: String?,
+        onAccepted: () -> Unit,
+        onRejected: () -> Unit
+    ): Boolean {
+        val host = AgentCertificatePolicy.normalizedHost(url)
+        if (host == null) return false
+        val reason = primaryErrorText?.let { " (" + it + ")" }.orEmpty()
+        val warning = "Hermes Lab cannot verify the HTTPS certificate for " + host + reason +
+            ". Trusting this host disables certificate validation for it, so anyone able" +
             " to intercept the network path could read or modify this traffic. Continue only" +
             " for agents you own on networks you control."
         val viewLink = " View the certificate details before deciding."
@@ -2557,7 +2586,7 @@ class MainActivity : ComponentActivity() {
             object : android.text.style.ClickableSpan() {
                 override fun onClick(widget: android.view.View) {
                     com.hermeswebui.android.core.security.CertificateViewer.show(
-                        this@MainActivity, error.url, host
+                        this@MainActivity, url, host
                     )
                 }
             },
@@ -2565,36 +2594,31 @@ class MainActivity : ComponentActivity() {
             spannable.length,
             android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
         )
+        var shown = true
         runCatching {
             val dialog = android.app.AlertDialog.Builder(this)
                 .setTitle("Untrusted HTTPS certificate")
                 .setMessage(spannable)
                 .setCancelable(false)
                 .setPositiveButton("Always trust " + host) { _, _ ->
-                    sslPromptHosts.remove(host)
                     AgentCertificatePolicy.trustHostPersistently(url)
                     DiagnosticsLogger.record(
                         this,
                         "webview_ssl_user_trusted_always",
                         mapOf("origin" to DiagnosticsLogger.originOnly(url))
                     )
-                    runCatching { handler?.proceed() }
+                    onAccepted()
                 }
                 .setNeutralButton("Trust for this session only") { _, _ ->
-                    sslPromptHosts.remove(host)
                     AgentCertificatePolicy.trustHostForSession(url)
                     DiagnosticsLogger.record(
                         this,
                         "webview_ssl_user_trusted_session",
                         mapOf("origin" to DiagnosticsLogger.originOnly(url))
                     )
-                    runCatching { handler?.proceed() }
+                    onAccepted()
                 }
-                .setNegativeButton("Reject") { _, _ ->
-                    sslPromptHosts.remove(host)
-                    runCatching { handler?.cancel() }
-                    viewModel.onPageError("SSL validation failed for this page.", false)
-                }
+                .setNegativeButton("Reject") { _, _ -> onRejected() }
                 .create()
             dialog.setOnShowListener {
                 (dialog.findViewById(android.R.id.message) as? android.widget.TextView)
@@ -2604,10 +2628,8 @@ class MainActivity : ComponentActivity() {
             (dialog.findViewById(android.R.id.message) as? android.widget.TextView)
                 ?.movementMethod = android.text.method.LinkMovementMethod.getInstance()
 
-        }.onFailure {
-            sslPromptHosts.remove(host)
-            runCatching { handler?.cancel() }
-        }
+        }.onFailure { shown = false }
+        return shown
     }
 
     private fun sslErrorDescription(code: Int): String = when (code) {
@@ -2946,7 +2968,8 @@ class MainActivity : ComponentActivity() {
             onFailure = { result ->
                 showServerValidationRecoveryDialog(
                     serverUrl, result, "Save server",
-                    onUseHttpsUrl = { saveSettings(it, profileName, serverType) }
+                    onUseHttpsUrl = { saveSettings(it, profileName, serverType) },
+                    tlsConsentRetry = { saveSettings(serverUrl, profileName, serverType) }
                 ) { persist() }
             }
         ) { persist() }
@@ -3014,8 +3037,20 @@ class MainActivity : ComponentActivity() {
         result: HermesApiClient.ServerReadinessResult,
         positiveLabel: String,
         onUseHttpsUrl: ((String) -> Unit)? = null,
+        tlsConsentRetry: (() -> Unit)? = null,
         onProceedAnyway: () -> Unit
     ) {
+        if (result.status == HermesApiClient.ServerReadinessStatus.TLS_CONSENT_REQUIRED &&
+            tlsConsentRetry != null
+        ) {
+            val consented = showAgentCertificateDecisionDialog(
+                url,
+                "the background server check could not verify it",
+                onAccepted = { tlsConsentRetry() },
+                onRejected = { viewModel.clearServerValidationState() }
+            )
+            if (consented) return
+        }
         val body = buildString {
             appendLine(result.message)
             result.diagnostics?.takeIf { it.isNotBlank() }?.let {

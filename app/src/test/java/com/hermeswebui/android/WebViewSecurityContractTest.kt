@@ -78,7 +78,7 @@ class WebViewSecurityContractTest {
             }
         }
         val mainActivity = codeOnly.entries.first { it.key.endsWith("MainActivity.kt") }.value
-        val prompt = bodiesOf(mainActivity, "private fun promptUntrustedAgentCertificate(").single()
+        val prompt = bodiesOf(mainActivity, "fun showAgentCertificateDecisionDialog(").single()
         assertWithMessage("prompt must offer persistent trust, session trust and rejection")
             .that(prompt)
             .contains("setPositiveButton(")
@@ -392,6 +392,38 @@ class WebViewSecurityContractTest {
                 "a listener attached after show() never fires and the certificate link stays dead"
         )
             .that(listener in 1 until shown && appliedAfter > shown)
+            .isTrue()
+    }
+
+    @Test
+    fun tlsConsentRequiredRoutesThroughCertificateDialogOnAllValidationPaths() {
+        val main = kotlinSources.entries.first { it.key.endsWith("MainActivity.kt") }.value
+        val coordinator =
+            kotlinSources.entries.first { it.key.endsWith("HermesServerProfileCoordinator.kt") }.value
+        val client = kotlinSources.entries.first { it.key.endsWith("HermesApiClient.kt") }.value
+        assertWithMessage("untrusted-agent TLS must surface a dedicated consent status")
+            .that(client.contains("TLS_CONSENT_REQUIRED") && client.contains("isUserTrustedUrl(baseUrl)"))
+            .isTrue()
+        assertWithMessage(
+            "server validation, switch, save, edit and startup flows must all route TLS consent " +
+                "through the shared certificate dialog instead of a blind proceed-anyway button"
+        )
+            .that(
+                main.contains("TLS_CONSENT_REQUIRED") &&
+                    main.contains("showAgentCertificateDecisionDialog") &&
+                    coordinator.contains("TLS_CONSENT_REQUIRED") &&
+                    coordinator.contains("showAgentCertificateDecisionDialog") &&
+                    coordinator.contains("tlsConsentRetry")
+            )
+            .isTrue()
+    }
+
+    @Test
+    fun singleCertificateChainExplainsMissingIssuer() {
+        val viewer =
+            kotlinSources.entries.first { it.key.endsWith("CertificateViewer.kt") }.value
+        assertWithMessage("the viewer must explain when only the leaf certificate was presented")
+            .that(viewer.contains("chain.size == 1") && viewer.contains("only its leaf certificate"))
             .isTrue()
     }
 }

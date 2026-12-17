@@ -3,6 +3,7 @@ package com.hermeswebui.android.server
 import android.app.AlertDialog
 import android.content.Context
 import android.widget.Toast
+import com.hermeswebui.android.MainActivity
 import com.hermeswebui.android.R
 import com.hermeswebui.android.core.security.UrlOrigins
 import com.hermeswebui.android.data.DiagnosticsLogger
@@ -54,7 +55,16 @@ class HermesServerProfileCoordinator(
             serverUrl = serverUrl,
             openSettingsOnFailure = true,
             validationFlow = ServerValidationFlow.CONFIGURED_STARTUP,
-            onFailure = null
+            onFailure = {
+                if (it.status == HermesApiClient.ServerReadinessStatus.TLS_CONSENT_REQUIRED) {
+                    (context as? MainActivity)?.showAgentCertificateDecisionDialog(
+                        serverUrl,
+                        "the startup server check could not verify it",
+                        onAccepted = { onContinueToWebView(startUrl) },
+                        onRejected = { viewModel.clearServerValidationState() }
+                    )
+                }
+            }
         ) {
             onContinueToWebView(startUrl)
         }
@@ -103,7 +113,8 @@ class HermesServerProfileCoordinator(
                     trimmedUrl,
                     result,
                     "Add server",
-                    onUseHttpsUrl = { httpsUrl -> handleAddServerProfile(trimmedName, httpsUrl, serverType) }
+                    onUseHttpsUrl = { httpsUrl -> handleAddServerProfile(trimmedName, httpsUrl, serverType) },
+                    tlsConsentRetry = { handleAddServerProfile(trimmedName, trimmedUrl, serverType) }
                 ) {
                     val profile = viewModel.addServerProfile(
                         name = trimmedName.ifBlank { trimmedUrl },
@@ -168,7 +179,8 @@ class HermesServerProfileCoordinator(
                     trimmedUrl,
                     result,
                     "Save changes",
-                    onUseHttpsUrl = { httpsUrl -> handleEditServerProfile(profileId, trimmedName, httpsUrl, serverType) }
+                    onUseHttpsUrl = { httpsUrl -> handleEditServerProfile(profileId, trimmedName, httpsUrl, serverType) },
+                    tlsConsentRetry = { handleEditServerProfile(profileId, trimmedName, trimmedUrl, serverType) }
                 ) {
                     updateProfileAndFollowCurrent(profileId, trimmedName, trimmedUrl, serverType)
                     Toast.makeText(context, "Profile updated (readiness check skipped)", Toast.LENGTH_LONG).show()
@@ -385,7 +397,8 @@ class HermesServerProfileCoordinator(
         showServerValidationRecoveryDialog(
             url = profile.url,
             result = result,
-            positiveLabel = "Switch anyway"
+            positiveLabel = "Switch anyway",
+            tlsConsentRetry = { performServerProfileSwitch(profile) }
         ) { performServerProfileSwitch(profile) }
     }
 
@@ -394,8 +407,20 @@ class HermesServerProfileCoordinator(
         result: HermesApiClient.ServerReadinessResult,
         positiveLabel: String,
         onUseHttpsUrl: ((String) -> Unit)? = null,
+        tlsConsentRetry: (() -> Unit)? = null,
         onProceedAnyway: () -> Unit
     ) {
+        if (result.status == HermesApiClient.ServerReadinessStatus.TLS_CONSENT_REQUIRED &&
+            tlsConsentRetry != null
+        ) {
+            val consented = (context as? MainActivity)?.showAgentCertificateDecisionDialog(
+                url,
+                "the background server check could not verify it",
+                onAccepted = { tlsConsentRetry() },
+                onRejected = { viewModel.clearServerValidationState() }
+            ) ?: false
+            if (consented) return
+        }
         val body = buildString {
             appendLine(result.message)
             result.diagnostics?.takeIf { it.isNotBlank() }?.let {
