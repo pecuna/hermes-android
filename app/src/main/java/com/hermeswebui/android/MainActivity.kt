@@ -218,6 +218,9 @@ class MainActivity : ComponentActivity() {
     private val sslPromptHosts: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     private var urlPolicy = UrlPolicy(emptySet())
+
+    private var autoHandoffLaunchHost: String? = null
+    private var autoHandoffLaunchElapsedMs = 0L
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingCameraCaptureUri: Uri? = null
     private var pendingLocalNetworkPermissionAction: (() -> Unit)? = null
@@ -1502,14 +1505,20 @@ class MainActivity : ComponentActivity() {
         }
 
         if (matchesConfiguredDashboardRoute(target)) {
-            openDashboardInCustomTab(target)
+            // The selected agent route must never bounce to a Custom Tab: when the agent is
+            // down or its certificate is untrusted, the tab repeats the focus steal endlessly
+            // and the in-app error screen (with Edit-server-URL) is never reached.
+            if (UrlOrigins.hasSameOrigin(target, viewModel.uiState.value.settings.serverUrl, ignoreScheme = true)) {
+                return false
+            }
+            automaticExternalHandoff(target) { openDashboardInCustomTab(it) }
             return true
         }
 
         return when (urlPolicy.navigationDecision(target)) {
             NavigationDecision.ALLOW_IN_WEBVIEW -> false
             NavigationDecision.OPEN_IN_EXTERNAL_BROWSER -> {
-                openInExternalBrowser(target)
+                automaticExternalHandoff(target) { openInExternalBrowser(it) }
                 true
             }
             NavigationDecision.BLOCK -> true
@@ -2765,7 +2774,7 @@ class MainActivity : ComponentActivity() {
     private fun handleNewWindowUrl(url: String) {
         if (blockOutdatedServerCredentials(url)) return
         if (matchesConfiguredDashboardRoute(url)) {
-            openDashboardInCustomTab(url)
+            automaticExternalHandoff(url) { openDashboardInCustomTab(it) }
             return
         }
         when (urlPolicy.navigationDecision(url)) {
@@ -2773,7 +2782,7 @@ class MainActivity : ComponentActivity() {
                 restrictMediaPlaybackBeforeNavigation(url)
                 loadInMainWebView(url)
             }
-            NavigationDecision.OPEN_IN_EXTERNAL_BROWSER -> openInExternalBrowser(url)
+            NavigationDecision.OPEN_IN_EXTERNAL_BROWSER -> automaticExternalHandoff(url) { openInExternalBrowser(it) }
             NavigationDecision.BLOCK -> Unit
         }
     }
@@ -3175,6 +3184,30 @@ class MainActivity : ComponentActivity() {
             val captureFile = File.createTempFile("hermes-upload-", ".jpg", captureDir)
             FileProvider.getUriForFile(this, "$packageName.fileprovider", captureFile)
         }.getOrNull()
+    }
+
+    /**
+     * Server-driven (non-tap) browser handoffs must not loop: a dead or misconfigured agent that
+     * keeps redirecting opens Chrome at most once per host per 10 seconds; further attempts raise
+     * the in-app error screen instead so Retry / Edit-server-URL stay reachable. Explicit user
+     * actions (error-screen button, settings links) call the openers directly and are unaffected.
+     */
+    private fun automaticExternalHandoff(url: String, open: (String) -> Unit): Boolean {
+        val host = UrlOrigins.hostFrom(url) ?: "this site"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (host == autoHandoffLaunchHost && nowElapsed - autoHandoffLaunchElapsedMs < 10_000L) {
+            DiagnosticsLogger.record(this, "auto_handoff_suppressed", mapOf("host" to host))
+            viewModel.onPageError(
+                "Blocked repeated redirects to \"" + host + "\". The agent may be down or the URL wrong.",
+                isOffline = false,
+                retryAutomatically = false
+            )
+            return false
+        }
+        autoHandoffLaunchElapsedMs = nowElapsed
+        autoHandoffLaunchHost = host
+        open(url)
+        return true
     }
 
     private fun openInExternalBrowser(url: String) {

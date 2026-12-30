@@ -229,7 +229,11 @@ class SettingsRepository(context: Context) : SettingsStore, AgentCertificatePoli
             .split(',')
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
-            .toSet()
+            .toSet() +
+            // Every saved agent is user-managed: a navigation to another profile host
+            // must stay in-app (TLS consent, error screen with Edit-server-URL) instead of
+            // being externalized to Chrome, which cannot verify private-CA agents.
+            getProfiles().mapNotNull { UrlOrigins.hostFrom(it.url) }.toSet()
         return AppSettings(
             serverUrl = serverUrl,
             dashboardUrl = dashboardUrl,
